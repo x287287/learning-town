@@ -26,7 +26,7 @@ function matchOK(q){ return q.q.length<=42 && q.o[0].length<=16 && !OPT_RE.test(
 const ORD_OK={'es-chinese-1-2':null,'es-chinese-2-0':null,'es-chinese-2-2':null,'es-chinese-3-1':null,'es-chinese-3-2':null,'es-chinese-4-0':null,'es-chinese-4-1':null,'es-chinese-4-2':null,
   'es-english-4-0':null,'es-math-2-3':null,'es-math-6-2':null,'es-math-7-3':null,'es-science-1-2':null,
   'es-social-1-0':null,'es-social-3-0':[0,1,2],'es-social-3-1':null,'es-social-3-2':null,'es-social-4-0':null,'es-social-4-2':null,
-  'jh-chinese-4-1':null,'jh-math-5-0':null,'jh-science-5-1':null,'jh-social-3-1':null,'jh-social-4-0':null,'jh-social-4-1':null,'jh-social-6-0':null};
+  'jh-chinese-4-1':null,'jh-math-5-0':null,'jh-science-5-1':null,'jh-social-3-1':null,'jh-social-4-0':null,'jh-social-4-1':null,'jh-social-6-0':null,'jh-social-7-0':null,'jh-social-7-2':null};
 function ordCands(u){
   const out=[]; const S=VIDEOS[u]; if(!S) return out;
   S.forEach((sc,i)=>{ const key=`${lvOf(save)}-${curSub}-${u}-${i}`; if(!(key in ORD_OK)) return; const d=sc.d; if(!d||!(d[0]==='tl'||d[0]==='flow')||d[2]==='loop') return;
