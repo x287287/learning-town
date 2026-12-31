@@ -48,6 +48,7 @@
 | `data/*.json` | 題庫與圖書館影片：國小五科（`math.json` 等）、國中五科（`jh-*.json`） |
 | `assets/*.pack.wasm` | 3D 模型包（多個 GLB 串在一起） |
 | `tools/release.py` | 發布新版本時更新版本號與公告 |
+| `tests/cloud-sync.test.js` | 雲端存檔同步測試（模擬裝置與雲端，不會連到真正的資料庫） |
 
 ## 程式的寫法
 
@@ -58,7 +59,7 @@
 
 ## 發布新版本
 
-1. 修改程式或題庫。
+1. 修改程式或題庫。改到存檔（`02-save`、`16-backup`、`17-cloud`、`28-picker`）時，先執行 `node --test tests/cloud-sync.test.js`。
 2. 在儲存庫根目錄執行 `python3 tools/release.py "公告標題" "第一點" "第二點"`：版本號加 1、加入更新公告、更新 `index.html` 裡的 `?v=`。
 3. `git commit` 後 `git push` 到 main，GitHub Pages 約一兩分鐘後更新。玩家的遊戲會跳出「有新版本」提示。
 

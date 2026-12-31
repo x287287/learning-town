@@ -34,7 +34,7 @@ function restoreOne(item,asNew){
   if(!prof.list.some(p=>p.id===id)&&prof.list.length>=40) return null;
   lsSet(KEY+':'+id,JSON.stringify(s)); const meta=profMeta(id,s);
   const k=prof.list.findIndex(p=>p.id===id); if(k>=0) prof.list[k]=meta; else prof.list.push(meta);
-  lsSet(PKEY,JSON.stringify(prof)); return id;
+  lsSet(PKEY,JSON.stringify(prof)); lsSet(DIRTY_KEY(id),'1'); return id;
 }
 async function bkDownload(code,name){
   try{ const D=window.claude&&window.claude.use?await window.claude.use('downloads'):null;

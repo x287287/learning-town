@@ -6,9 +6,10 @@
 /* ======================= Supabase 雲端存檔（帳號＋密碼） ======================= */
 const CLOUD={url:'https://tsxbphngzuzpdddhadfw.supabase.co',key:'sb_publishable_EOXrx2SRQbFRHACqHbUUig_4e-EkgkE'};
 const TOK_KEY=id=>'learning-town-cloud:'+id;
-const CLOUD_ERR={bad_username:'帳號要 2～16 個字，不能有空白。',bad_password:'密碼要 4～64 個字。',taken:'這個帳號已經有人使用了，換一個吧。',bad_login:'帳號或密碼不對。',locked:'密碼錯太多次了，請 5 分鐘後再試。',too_large:'存檔太大，無法上傳。',full:'雲端帳號已經滿了，請告訴老師。',busy:'現在建立帳號的人太多，請稍後再試。',bad_session:'登入已經過期，請重新登入。',offline:'連不上雲端，請檢查網路。'};
+const CLOUD_ERR={bad_username:'帳號要 2～16 個字，不能有空白。',bad_password:'密碼要 4～64 個字。',taken:'這個帳號已經有人使用了，換一個吧。',bad_login:'帳號或密碼不對。',locked:'密碼錯太多次了，請 5 分鐘後再試。',too_large:'存檔太大，無法上傳。',full:'雲端帳號已經滿了，請告訴老師。',busy:'現在建立帳號的人太多，請稍後再試。',bad_session:'登入已經過期，請重新登入。',offline:'連不上雲端，請檢查網路。',conflict:'雲端和這台裝置的進度不一樣，請先選擇要保留哪一份。'};
 async function rpc(fn,args){
-  let r; try{ r=await fetch(`${CLOUD.url}/rest/v1/rpc/${fn}`,{method:'POST',headers:{'apikey':CLOUD.key,'Content-Type':'application/json'},body:JSON.stringify(args),keepalive:fn==='lt_save'&&JSON.stringify(args).length<60000}); }
+  const body=JSON.stringify(args);
+  let r; try{ r=await fetch(`${CLOUD.url}/rest/v1/rpc/${fn}`,{method:'POST',headers:{'apikey':CLOUD.key,'Content-Type':'application/json'},body,keepalive:fn==='lt_save'&&new Blob([body]).size<60000}); }
   catch(e){ const er=new Error('offline'); er.code='offline'; throw er; }
   const t=await r.text(); let j=null; try{ j=t?JSON.parse(t):null; }catch(e){}
   if(!r.ok){ const code=(j&&j.message)||'offline'; const er=new Error(code); er.code=CLOUD_ERR[code]?code:'offline'; throw er; }
@@ -17,21 +18,50 @@ async function rpc(fn,args){
 }
 const cloudMsg=e=>CLOUD_ERR[e&&e.code]||'發生錯誤，請稍後再試。';
 function cloudTok(){ return curId?lsGet(TOK_KEY(curId)):null; }
-function cloudPayload(){ const s=JSON.parse(JSON.stringify(save)); delete s.cloud; return s; }
-let cloudState={dirty:false,busy:false,timer:null,last:0,err:''};
-function cloudMark(){ if(!save.cloud||!cloudTok()) return; cloudState.dirty=true; clearTimeout(cloudState.timer); cloudState.timer=setTimeout(cloudPush,4000); cloudBadge(); }
+/* 裝置上記住「還有進度沒上傳」（重新開啟遊戲後仍然知道）：'1' 有、'0' 沒有、沒有記錄＝舊版留下的存檔，當作有 */
+const DIRTY_KEY=id=>'learning-town-unsynced:'+id, SENT_KEY=id=>'learning-town-sent:'+id;
+function cloudUnsynced(id){ return lsGet(DIRTY_KEY(id||curId))!=='0'; }
+function cloudClean(id){ id=id||curId; lsSet(DIRTY_KEY(id),'0'); lsDel(SENT_KEY(id)); if(id===curId){ cloudState.dirty=false; clearTimeout(cloudState.timer); } }
+/* 每次上傳都帶一個編號（sid）。上傳成功但沒收到回覆時（例如剛好關掉網頁），下次看到雲端是自己的編號，就知道不是別台裝置玩的 */
+function sentList(){ try{ return JSON.parse(lsGet(SENT_KEY(curId))||'[]'); }catch(e){ return []; } }
+function cloudPayload(){ const s=JSON.parse(JSON.stringify(save)); delete s.cloud; s.sid=Date.now().toString(36)+Math.random().toString(36).slice(2,8); return s; }
+let cloudState={dirty:false,busy:false,timer:null,last:0,err:'',seq:0,entering:false,conflict:null};
+function cloudLater(){ clearTimeout(cloudState.timer); cloudState.timer=setTimeout(cloudPush,4000); }
+function cloudMark(){
+  if(!save.cloud||cloudState.entering) return;
+  cloudState.seq++; lsSet(DIRTY_KEY(curId),'1'); if(!cloudTok()) return;
+  cloudState.dirty=true; cloudLater(); cloudBadge();
+}
 async function cloudPush(force){
-  const tok=cloudTok(); if(!tok||!save.cloud||(!cloudState.dirty&&!force)||cloudState.busy) return;
-  cloudState.busy=true; const myId=curId;
+  const tok=cloudTok(); if(!tok||!save.cloud||(!cloudState.dirty&&!force)||cloudState.busy||cloudState.conflict) return;
+  cloudState.busy=true; const myId=curId, seq=cloudState.seq; let clash=null;
   try{
-    const r=await rpc('lt_save',{p_token:tok,p_save:cloudPayload(),p_rev:save.cloud.rev||null});
+    const p=cloudPayload(); lsSet(SENT_KEY(myId),JSON.stringify([...sentList(),p.sid].slice(-20)));
+    const r=await rpc('lt_save',{p_token:tok,p_save:p,p_rev:save.cloud.rev||null});
     if(myId!==curId) return;
-    if(r&&r.conflict){ cloudState.busy=false; cloudConflict(r); return; }
-    save.cloud.rev=r.rev; cloudState.dirty=false; cloudState.last=Date.now(); cloudState.err=''; lsSet(KEY+':'+curId,JSON.stringify(save));
+    if(r&&r.conflict) clash=r;
+    else {
+      save.cloud.rev=r.rev; cloudState.last=Date.now(); cloudState.err=''; lsSet(KEY+':'+curId,JSON.stringify(save));
+      if(cloudState.seq===seq) cloudClean(); else { lsDel(SENT_KEY(curId)); cloudState.dirty=true; cloudLater(); } // 上傳途中又有新進度：再傳一次
+    }
   }catch(e){ cloudState.err=e.code||'offline'; if(e.code==='bad_session'){ lsDel(TOK_KEY(curId)); toast('雲端登入已過期，請到「說明」重新登入，才能繼續雲端存檔。'); } }
   finally{ cloudState.busy=false; cloudBadge(); }
+  if(clash) await cloudResolve(clash);
 }
-setInterval(()=>{ if(cloudState.dirty) cloudPush(); },60000);
+/* 雲端的版本比這台裝置新：決定怎麼處理 */
+async function cloudResolve(r){
+  if(r.save&&r.save.sid&&sentList().includes(r.save.sid)){ // 雲端就是這台裝置之前傳的
+    save.cloud.rev=r.rev; lsSet(KEY+':'+curId,JSON.stringify(save)); cloudState.dirty=true; await cloudPush(true); return; }
+  if(!cloudUnsynced()){ toast('從雲端載入最新進度…'); useCloudSave(r,700); return; }
+  cloudConflict(r);
+}
+function useCloudSave(r,wait){
+  const c=save.cloud; c.rev=r.rev; c.user=r.username||c.user; save=Object.assign(BLANK(),r.save||{},{cloud:c}); fixSave(); persist(); cloudClean();
+  try{sessionStorage.setItem('learning-town-autopick',curId);}catch(e){} setTimeout(()=>location.reload(),wait||0);
+}
+function cloudRetry(){ if(curId&&save.cloud&&mode!=='pick'&&(cloudState.dirty||cloudUnsynced())) cloudPush(true); }
+setInterval(cloudRetry,60000);
+addEventListener('online',cloudRetry);
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&cloudState.dirty){ clearTimeout(cloudState.timer); cloudPush(); } });
 addEventListener('pagehide',()=>{ if(cloudState.dirty) cloudPush(); });
 function cloudBadge(){
@@ -41,24 +71,28 @@ function cloudBadge(){
   if(cloudState.err&&cloudState.dirty){ el.textContent='☁ 未同步'; el.className='cloud-chip warn'; return; }
   el.textContent=cloudState.dirty||cloudState.busy?'☁ 同步中…':'☁ 已存到雲端'; el.className='cloud-chip'+(cloudState.dirty?' busy':'');
 }
-/* 另一台裝置也玩過：讓玩家選要留哪一份 */
-function cloudConflict(r){
+/* 兩邊都有新進度：讓玩家選要留哪一份。戰鬥、對話或開著面板時先等一下，回到走動狀態才跳出來；選好之前不會上傳 */
+function cloudConflict(r){ cloudState.conflict=r; cloudState.err='conflict'; cloudState.dirty=true; cloudBadge(); showConflict(); }
+setInterval(()=>{ if(cloudState.conflict) showConflict(); },500);
+function showConflict(){
+  const r=cloudState.conflict; if(!r||acctLock||mode!=='play'||!veil.hidden) return;
   const cs=r.save||{}, units=x=>['math','chinese','english','science','social'].reduce((t,k)=>t+Object.keys((x[k]&&x[k].units)||{}).length,0);
-  openPanel(panelShell('兩份進度不一樣','你在另一台裝置也玩過。要保留哪一份？',`
+  openPanel(panelShell('兩份進度不一樣','這台裝置和雲端都有新的進度。要保留哪一份？',`
     <div class="card" style="grid-template-columns:1fr auto"><div><h3>雲端的進度</h3><p>${cs.coins||0} 金幣．挑戰過 ${units(cs)} 個單元</p></div><button type="button" class="act" id="cfCloud">用雲端的</button></div>
     <div class="card" style="grid-template-columns:1fr auto"><div><h3>這台裝置的進度</h3><p>${save.coins} 金幣．挑戰過 ${units(save)} 個單元</p></div><button type="button" class="act" id="cfLocal">用這台的</button></div>
     <p class="note">沒有選到的那一份會被取代。</p>`));
   const x=veil.querySelector('.x'); if(x) x.hidden=true; acctLock=true;
-  $('cfCloud').onclick=()=>{ acctLock=false; const c=save.cloud; c.rev=r.rev; save=Object.assign(BLANK(),cs,{cloud:c}); fixSave(); persist(); cloudState.dirty=false; try{sessionStorage.setItem('learning-town-autopick',curId);}catch(e){} location.reload(); };
-  $('cfLocal').onclick=()=>{ acctLock=false; save.cloud.rev=r.rev; cloudState.dirty=true; closePanel(); cloudPush(true); toast('已用這台裝置的進度覆蓋雲端'); };
+  const done=()=>{ acctLock=false; cloudState.conflict=null; cloudState.err=''; };
+  $('cfCloud').onclick=()=>{ done(); useCloudSave(r); };
+  $('cfLocal').onclick=()=>{ done(); save.cloud.rev=r.rev; persist(); closePanel(); cloudPush(true).then(()=>toast(cloudState.err?'還沒上傳成功，連上網路後會自動再試':'已用這台裝置的進度覆蓋雲端')); };
 }
 /* 進入冒險者時：先和雲端對一下版本 */
 async function cloudCheckOnEnter(){
-  const tok=cloudTok(); if(!save.cloud||!tok) return;
-  try{ const r=await rpc('lt_load',{p_token:tok});
-    if(r.rev>(save.cloud.rev||0)){ const c=save.cloud; c.rev=r.rev; c.user=r.username||c.user; save=Object.assign(BLANK(),r.save||{},{cloud:c}); fixSave(); persist(); cloudState.dirty=false; try{sessionStorage.setItem('learning-town-autopick',curId);}catch(e){} toast('從雲端載入最新進度…'); setTimeout(()=>location.reload(),700); }
-    else if(r.rev<(save.cloud.rev||0)){ cloudState.dirty=true; cloudPush(true); }
-    cloudState.err=''; cloudBadge();
+  const tok=cloudTok(), myId=curId; if(!save.cloud||!tok) return;
+  try{ const r=await rpc('lt_load',{p_token:tok}); if(myId!==curId||cloudState.conflict) return;
+    cloudState.err='';
+    if(r.rev!==(save.cloud.rev||0)) await cloudResolve(r); else { cloudState.dirty=true; await cloudPush(true); }
+    cloudBadge();
   }catch(e){ cloudState.err=e.code; if(e.code==='bad_session') lsDel(TOK_KEY(curId)); cloudBadge(); }
 }
 /* 建立帳號／登入的面板 */
@@ -86,7 +120,7 @@ function openAccount(kind,after){
     $('acGo').disabled=true; msg.textContent='連線中…';
     try{
       if(create){ persist(); const r=await rpc('lt_register',{p_user:u,p_pass:p,p_save:cloudPayload()});
-        lsSet(TOK_KEY(curId),r.token); save.cloud={user:r.username,rev:r.rev}; persist(); cloudState.dirty=false; cloudState.err='';
+        lsSet(TOK_KEY(curId),r.token); save.cloud={user:r.username,rev:r.rev}; persist(); cloudClean(); cloudState.err='';
         acctLock=false; closePanel(); cloudBadge(); toast(`帳號「${r.username}」建立完成，進度已存到雲端！`); sfx('ach'); if(acctAfter) acctAfter(); }
     }catch(e){ msg.textContent=cloudMsg(e); $('acGo').disabled=false; if(e.code==='offline'&&create) $('acLater').hidden=false; }
   };
@@ -94,7 +128,10 @@ function openAccount(kind,after){
 }
 /* 這位冒險者已經在別處有帳號：登入後選要用哪一份 */
 function openLoginForCurrent(){ openLogin(async r=>{
-  const id=curId; lsSet(TOK_KEY(id),r.token); save.cloud={user:r.username,rev:r.rev}; persist();
+  const same=save.cloud&&String(save.cloud.user).toLowerCase()===String(r.username).toLowerCase();
+  lsSet(TOK_KEY(curId),r.token); closePanel();
+  if(same){ cloudBadge(); await cloudCheckOnEnter(); return; }
+  save.cloud={user:r.username,rev:-1}; persist(); // -1：還沒選之前，不能直接蓋掉雲端
   cloudConflict({rev:r.rev,save:r.save}); }); }
 /* 選擇畫面的「用帳號登入」：建立或更新一位本機冒險者 */
 function openLogin(onOk){
@@ -108,7 +145,8 @@ function openLogin(onOk){
       let id=prof.list.map(x=>x.id).find(id=>{ try{ const s=JSON.parse(lsGet(KEY+':'+id)); return s&&s.cloud&&String(s.cloud.user).toLowerCase()===String(r.username).toLowerCase(); }catch(e){ return false; } });
       if(!id){ if(prof.list.length>=40){ msg.textContent='這台裝置的冒險者已經滿 40 位了。'; $('acGo').disabled=false; return; } id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
       const s=Object.assign(r.save||{},{cloud:{user:r.username,rev:r.rev}}); if(!s.created){ msg.textContent='這個帳號還沒有存檔。'; $('acGo').disabled=false; return; }
-      if(id===curId){ save=Object.assign(BLANK(),s); fixSave(); } lsSet(KEY+':'+id,JSON.stringify(s)); lsSet(TOK_KEY(id),r.token); const meta=profMeta(id,s); const k=prof.list.findIndex(x=>x.id===id); if(k>=0) prof.list[k]=meta; else prof.list.push(meta); lsSet(PKEY,JSON.stringify(prof));
+      if(prof.list.some(x=>x.id===id)&&cloudUnsynced(id)) lsSet(TOK_KEY(id),r.token); // 這台裝置還有沒上傳的進度：先不覆蓋，進入時再比對
+      else { if(id===curId){ save=Object.assign(BLANK(),s); fixSave(); } lsSet(KEY+':'+id,JSON.stringify(s)); lsSet(TOK_KEY(id),r.token); const meta=profMeta(id,s); const k=prof.list.findIndex(x=>x.id===id); if(k>=0) prof.list[k]=meta; else prof.list.push(meta); lsSet(PKEY,JSON.stringify(prof)); cloudClean(id); }
       try{sessionStorage.setItem('learning-town-autopick',id);}catch(e){} toast(`歡迎回來，${s.name}！`); setTimeout(()=>location.reload(),600);
     }catch(e){ msg.textContent=cloudMsg(e); $('acGo').disabled=false; }
   };

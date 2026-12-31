@@ -32,13 +32,14 @@ function renderPicker(){
   $('pList').querySelectorAll('[data-delyes]').forEach(b=>b.onclick=()=>{deleteProfile(b.dataset.delyes);pickDel=null;if(!prof.list.length)pickManage=false;renderPicker();});
   $('pList').querySelectorAll('[data-delno]').forEach(b=>b.onclick=()=>{pickDel=null;renderPicker();});
 }
-function deleteProfile(id){ if(!id) return; lsDel(KEY+':'+id); lsDel(TOK_KEY(id)); prof.list=prof.list.filter(p=>p.id!==id); if(prof.cur===id) prof.cur=null; lsSet(PKEY,JSON.stringify(prof)); }
+function deleteProfile(id){ if(!id) return; lsDel(KEY+':'+id); lsDel(TOK_KEY(id)); lsDel(DIRTY_KEY(id)); lsDel(SENT_KEY(id)); prof.list=prof.list.filter(p=>p.id!==id); if(prof.cur===id) prof.cur=null; lsSet(PKEY,JSON.stringify(prof)); }
 function pickProfile(id){
   loadProfile(id); $('picker').hidden=true; pickManage=false; pickDel=null;
   rebuildPlayer(); rebuildPet(); if(player.ch) player.ch.holder.visible=true;
   for(const id of ['hudPlayer','hudBtns','minimap','where']) $(id).hidden=false;
   $('help').hidden=isTouch; $('stick').hidden=!isTouch; $('actBtn').hidden=!isTouch; mode='play'; cam.yaw=player.yaw+Math.PI;
-  persist(); checkAch(); hud(); canvas.focus(); toast(`歡迎回來，${save.name}！`); if(!save.toured) setTimeout(()=>{if(mode==='play') startTour();},1800);
+  cloudState.entering=true; try{ persist(); checkAch(); }finally{ cloudState.entering=false; } // 進入遊戲本身不算新進度
+  hud(); canvas.focus(); toast(`歡迎回來，${save.name}！`); if(!save.toured) setTimeout(()=>{if(mode==='play') startTour();},1800);
   else { setTimeout(()=>{ if(mode==='play'){ const W=weekState(); toast(`本週是「${SUB[W.sub].name}主題週」，${SUB[W.sub].name}闖關金幣 ×1.5！`);} },2200); }
   cloudBadge();
   if(!save.cloud) setTimeout(()=>openAccount('create',()=>{ if(!save.toured) startTour(); }),700);

@@ -5,7 +5,7 @@
 
 /* ======================= 版本更新公告 ======================= */
 /* 每次發布新版：把 APP_VERSION 和 version.json 的 v 一起加 1，並在 version.json 的 notes 最前面加一則公告。 */
-const APP_VERSION=33, SEEN_KEY='learning-town-seen-version';
+const APP_VERSION=34, SEEN_KEY='learning-town-seen-version';
 let updShown=0, updInfo=null;
 async function fetchVer(){ try{ const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'}); if(!r.ok) return null; const j=await r.json(); return j&&j.v?j:null; }catch(e){ return null; } }
 function noteHtml(list){ return list.map(n=>`<div class="unote"><h3>${esc(n.title)}<small>${esc(n.date||'')}</small></h3><ul>${(n.items||[]).map(i=>`<li>${esc(i)}</li>`).join('')}</ul></div>`).join(''); }
